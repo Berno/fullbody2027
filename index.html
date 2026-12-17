@@ -288,6 +288,20 @@
                 max-width: 340px
             }
         }
+            .previous-performance {
+            margin-top: 5px;
+            padding: 5px 7px;
+            border-radius: 6px;
+            background: #eef4fc;
+            color: #23466d;
+            font-size: 11px;
+            line-height: 1.45;
+            overflow-wrap: anywhere;
+            min-width: 0;
+        }
+        .previous-performance strong { font-weight: 750; }
+        .previous-performance .previous-set { display: inline-block; max-width: 100%; }
+        .previous-performance .previous-note { margin-top: 3px; color: var(--muted); }
     </style>
 </head>
 
@@ -547,6 +561,63 @@
                 data.sets[0].weight = proposed;
                 saveStore()
             }
+            // Read-only historical reference. Match actual exercise names, not array positions.
+            function referenceName(name, day) {
+                var n=String(name||"").trim().toLowerCase();
+                // Confirmed naming corrections, not new exercise variants.
+                if(day==="B" && n==="lat machine presa medio-larga") return "lat machine presa prona";
+                if(day==="C" && n==="lat machine presa stretta / supina") return "lat machine presa neutra";
+                return n;
+            }
+            function knownValue(v) {
+                return v!==null && v!==undefined && String(v).trim()!=="" && String(v).trim()!=="?";
+            }
+            function performanceSets(entry) {
+                return Object.keys(entry.sets||{}).sort(function(a,b){return Number(a)-Number(b)}).filter(function(k){
+                    var r=entry.sets[k]||{};
+                    // A proposed/prefilled load alone is not a recorded performance.
+                    return knownValue(r.reps) && Number(String(r.reps).replace(",","."))>0;
+                }).map(function(k){return {index:Number(k)+1,row:entry.sets[k]};});
+            }
+            function previousPerformance(w,day,name) {
+                var target=referenceName(name,day);
+                for(var p=Number(w)-1;p>=1;p--){
+                    var wk=store.weeks[p]; if(!wk)continue;
+                    var plan=activePlanForWeek(p)[day]||[];
+                    var candidates=[];
+                    plan.forEach(function(ex,i){
+                        var entry=wk[day]&&wk[day][i]; if(!entry)return;
+                        candidates.push({name:entry.exerciseName||entry.variantName||ex.exercise,entry:entry});
+                    });
+                    (wk._archivedExercises||[]).forEach(function(item){
+                        if(item.day===day && item.entry)candidates.push({name:item.exerciseName,entry:item.entry});
+                    });
+                    for(var i=0;i<candidates.length;i++){
+                        var c=candidates[i]; if(referenceName(c.name,day)!==target)continue;
+                        var sets=performanceSets(c.entry); if(sets.length)return {week:p,sets:sets,note:c.entry.note||"",order:c.entry.order};
+                    }
+                }
+                return null;
+            }
+            function renderPreviousPerformance(w,day,name) {
+                var el=document.createElement("div");el.className="previous-performance";
+                var previous=previousPerformance(w,day,name);
+                if(!previous){el.textContent="Nessuna prestazione precedente per questo esercizio";return el;}
+                var label=document.createElement("strong");
+                label.textContent=(previous.week===w-1?"W":"Ultima registrazione W")+previous.week+": ";el.appendChild(label);
+                previous.sets.forEach(function(item,i){
+                    var r=item.row;
+                    if(i)el.appendChild(document.createTextNode(" · "));
+                    var span=document.createElement("span");span.className="previous-set";
+                    span.textContent="S"+item.index+" "+(knownValue(r.weight)?r.weight:"?")+" kg × "+r.reps+" @RIR "+(knownValue(r.rir)?r.rir:"?");el.appendChild(span);
+                });
+                if(previous.note||knownValue(previous.order)){
+                    var details=document.createElement("details");details.className="previous-note";
+                    var summary=document.createElement("summary");summary.textContent="Contesto precedente";details.appendChild(summary);
+                    var text=document.createElement("div");text.textContent=(knownValue(previous.order)?"Ordine: "+previous.order+". ":"")+previous.note;details.appendChild(text);el.appendChild(details);
+                }
+                return el;
+            }
             function renderDay() {
                 currentDayTitle.textContent = "Giorno " + currentDay + " · Settimana " + currentWeek + (currentWeek === 1 ? " · V7 calibrazione" : (currentWeek <= 4 ? " · V8" : (currentWeek <= 8 ? " · V9" : " · V10")));
                 exerciseList.innerHTML = "";
@@ -560,7 +631,7 @@
                     var meta = document.createElement("div"); meta.className = "meta";
                     var displayedSets=(currentWeek>=9 && currentDay==="C" && ei===6 && saved.plannedSets) ? saved.plannedSets : ex.sets;
                     meta.textContent = displayedSets + " serie · " + ex.reps + " reps · RIR " + ex.rir + " · rec. " + ex.rest;
-                    head.appendChild(name); head.appendChild(meta); card.appendChild(head);
+                    head.appendChild(name); head.appendChild(renderPreviousPerformance(currentWeek,currentDay,historicalExerciseName(ex,saved))); head.appendChild(meta); card.appendChild(head);
                     var sets = document.createElement("div"); sets.className = "sets";
                     var grid = document.createElement("div"); grid.className = "grid";
                     ["Set","Peso","Reps","RIR"].forEach(function(t){var h=document.createElement("div");h.className="hdr";h.textContent=t;grid.appendChild(h)});
